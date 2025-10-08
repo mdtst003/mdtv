@@ -1,0 +1,23 @@
+{
+  "name": "مدير الاشتراكات",
+  "short_name": "مدير الاشتراكات",
+  "description": "تطبيق مكتبي وهاتفي لإدارة اشتراكات خدمة القنوات التلفزيونية، والمصاريف، والتقارير. يعمل بدون الحاجة للاتصال بالإنترنت.",
+  "icons": [
+    {
+      "src": "icon-192x192.png",
+      "type": "image/png",
+      "sizes": "192x192"
+    },
+    {
+      "src": "icon-512x512.png",
+      "type": "image/png",
+      "sizes": "512x512"
+    }
+  ],
+  "start_url": ".",
+  "display": "standalone",
+  "background_color": "#ffffff",
+  "theme_color": "#4f46e5",
+  "scope": "/",
+  "lang": "ar"
+}
