@@ -1,21 +1,18 @@
-import React, { useState, useEffect, useMemo } from 'react';
-import { supabase } from '../utils/supabaseClient';
+
+import React, { useState, useMemo } from 'react';
 import { Customer, SubscriptionStatus, PaymentStatus } from '../types';
+import { useAppContext } from '../context/AppContext';
 import CustomerForm from '../components/CustomerForm';
 import { PlusCircleIcon, EditIcon, Trash2Icon, RefreshCwIcon, CheckCircleIcon } from '../components/icons';
 import ConfirmationModal from '../components/ConfirmationModal';
-import { getExpiryDate, getSubscriptionStatus } from '../utils/dateUtils';
+import { getSubscriptionStatus } from '../utils/dateUtils';
 
 type FilterType = 'all' | SubscriptionStatus;
 
-// Define a type for the customers coming from Supabase, as they won't have the 'status' field initially
-type SupabaseCustomer = Omit<Customer, 'status'>;
-
 const CustomersPage: React.FC = () => {
-    const [customers, setCustomers] = useState<SupabaseCustomer[]>([]);
-    const [loading, setLoading] = useState(true);
+    const { customers, deleteCustomer, renewCustomer, markCustomerAsPaid } = useAppContext();
     const [isFormOpen, setIsFormOpen] = useState(false);
-    const [customerToEdit, setCustomerToEdit] = useState<SupabaseCustomer | undefined>(undefined);
+    const [customerToEdit, setCustomerToEdit] = useState<Customer | undefined>(undefined);
     const [searchTerm, setSearchTerm] = useState('');
     const [filter, setFilter] = useState<FilterType>('all');
     const [confirmModal, setConfirmModal] = useState({
@@ -27,26 +24,7 @@ const CustomersPage: React.FC = () => {
         confirmButtonClass: ''
     });
 
-    const fetchCustomers = async () => {
-        setLoading(true);
-        const { data, error } = await supabase
-            .from('customers')
-            .select('*')
-            .order('created_at', { ascending: false });
-
-        if (error) {
-            console.error('Error fetching customers:', error);
-        } else {
-            setCustomers(data as SupabaseCustomer[]);
-        }
-        setLoading(false);
-    };
-
-    useEffect(() => {
-        fetchCustomers();
-    }, []);
-
-    const openFormForEdit = (customer: SupabaseCustomer) => {
+    const openFormForEdit = (customer: Customer) => {
         setCustomerToEdit(customer);
         setIsFormOpen(true);
     };
@@ -56,24 +34,36 @@ const CustomersPage: React.FC = () => {
         setIsFormOpen(true);
     };
 
-    const handleDelete = async (id: string) => {
+    const handleDelete = (id: string) => {
         setConfirmModal({
             isOpen: true,
             title: 'تأكيد الحذف',
             message: 'هل أنت متأكد من رغبتك في حذف هذا المشترك؟ لا يمكن التراجع عن هذا الإجراء.',
-            onConfirm: async () => {
-                const { error } = await supabase.from('customers').delete().match({ id });
-                if (error) {
-                    console.error('Error deleting customer:', error);
-                } else {
-                    // Refresh the customer list after deletion
-                    fetchCustomers();
-                }
+            onConfirm: () => {
+                deleteCustomer(id);
                 setConfirmModal({ ...confirmModal, isOpen: false });
             },
             confirmText: 'حذف',
             confirmButtonClass: 'bg-red-600 hover:bg-red-700 focus:ring-red-500'
         });
+    };
+
+    const handleRenew = (id: string) => {
+        setConfirmModal({
+            isOpen: true,
+            title: 'تأكيد التجديد',
+            message: 'هل أنت متأكد من رغبتك في تجديد اشتراك هذا العميل؟',
+            onConfirm: () => {
+                renewCustomer(id);
+                setConfirmModal({ ...confirmModal, isOpen: false });
+            },
+            confirmText: 'تجديد',
+            confirmButtonClass: 'bg-blue-600 hover:bg-blue-700 focus:ring-blue-500'
+        });
+    };
+
+    const handleMarkAsPaid = (id: string) => {
+        markCustomerAsPaid(id);
     };
 
     const filteredCustomers = useMemo(() => {
@@ -140,7 +130,7 @@ const CustomersPage: React.FC = () => {
                         </tr>
                     </thead>
                     <tbody className="divide-y divide-gray-200">
-                        {loading ? (
+                        {customers.length === 0 ? (
                             <tr><td colSpan={4} className="text-center p-8">جاري تحميل البيانات...</td></tr>
                         ) : filteredCustomers.map(customer => {
                             const subStatusInfo = subStatusConfig[customer.status];
@@ -151,7 +141,8 @@ const CustomersPage: React.FC = () => {
                                     <td className="p-3 text-sm text-gray-700">{customer.email}</td>
                                     <td className="p-3 text-center">
                                         <div className="flex justify-center items-center space-x-2 space-x-reverse">
-                                            {/* Actions are simplified for now */}
+                                             <button onClick={() => handleRenew(customer.id)} title="تجديد" className="text-blue-500 hover:text-blue-700"><RefreshCwIcon className="w-5 h-5"/></button>
+                                            {customer.paymentStatus === 'unpaid' && <button onClick={() => handleMarkAsPaid(customer.id)} title="تسجيل دفعة" className="text-green-500 hover:text-green-700"><CheckCircleIcon className="w-5 h-5"/></button>}
                                             <button onClick={() => openFormForEdit(customer)} title="تعديل" className="text-yellow-500 hover:text-yellow-700"><EditIcon className="w-5 h-5"/></button>
                                             <button onClick={() => handleDelete(customer.id)} title="حذف" className="text-red-500 hover:text-red-700"><Trash2Icon className="w-5 h-5"/></button>
                                         </div>
@@ -161,14 +152,14 @@ const CustomersPage: React.FC = () => {
                         })}
                     </tbody>
                 </table>
-                {!loading && filteredCustomers.length === 0 && (
+                {customers.length > 0 && filteredCustomers.length === 0 && (
                      <p className="text-center text-gray-500 py-8">
                         {searchTerm || filter !== 'all' ? 'لا توجد نتائج تطابق بحثك أو التصفية.' : 'لا يوجد مشتركين لعرضهم.'}
                     </p>
                 )}
             </div>
 
-            {isFormOpen && <CustomerForm onClose={() => { setIsFormOpen(false); fetchCustomers(); }} customerToEdit={customerToEdit} />}
+            {isFormOpen && <CustomerForm onClose={() => setIsFormOpen(false)} customerToEdit={customerToEdit} />}
             <ConfirmationModal 
                 isOpen={confirmModal.isOpen}
                 onClose={() => setConfirmModal({ ...confirmModal, isOpen: false })}
