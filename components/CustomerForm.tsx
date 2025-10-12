@@ -59,11 +59,11 @@ const CustomerForm: React.FC<CustomerFormProps> = ({ onClose, customerToEdit }) 
       } else {
         await addCustomer(customerData);
       }
-      onClose();
     } catch (error) {
       console.error("Error saving customer:", error);
     } finally {
       setLoading(false);
+      onClose();
     }
   };
 
