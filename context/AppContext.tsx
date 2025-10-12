@@ -11,14 +11,14 @@ interface AppContextType {
   setExpenses: (expenses: Expense[]) => void;
   tiers: SubscriptionTier[];
   setTiers: (tiers: SubscriptionTier[]) => void;
-  addCustomer: (customer: Omit<Customer, 'id'>) => void;
-  updateCustomer: (customer: Customer) => void;
-  deleteCustomer: (id: string) => void;
-  renewCustomer: (id: string) => void;
-  markCustomerAsPaid: (id: string) => void;
-  addExpense: (expense: Omit<Expense, 'id'>) => void;
-  updateExpense: (expense: Expense) => void;
-  deleteExpense: (id: string) => void;
+  addCustomer: (customer: Omit<Customer, 'id'>) => Promise<void>;
+  updateCustomer: (customer: Customer) => Promise<void>;
+  deleteCustomer: (id: string) => Promise<void>;
+  renewCustomer: (id: string) => Promise<void>;
+  markCustomerAsPaid: (id: string) => Promise<void>;
+  addExpense: (expense: Omit<Expense, 'id'>) => Promise<void>;
+  updateExpense: (expense: Expense) => Promise<void>;
+  deleteExpense: (id: string) => Promise<void>;
   getAppData: () => AppData;
   loadAppData: (data: AppData) => boolean;
   toasts: Toast[];
@@ -92,32 +92,30 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     addToast('تم حذف المشترك بنجاح', 'success');
   };
   
-  const renewCustomer = (id: string) => {
+  const renewCustomer = async (id: string) => {
     const customer = customers.find(c => c.id === id);
     if (!customer) return;
     
     const expiryDate = getExpiryDate(customer.startDate, customer.duration);
     const today = new Date();
     
-    // If expired, renew from today. If not, extend from the expiry date.
     const newStartDate = expiryDate < today ? today : expiryDate;
     
     const renewedCustomer: Customer = {
         ...customer,
         startDate: newStartDate.toISOString(),
-        // Re-fetch price in case tiers have changed
         price: findTierPrice(customer.duration),
         paymentStatus: 'unpaid'
     };
     
-    updateCustomer(renewedCustomer);
+    await updateCustomer(renewedCustomer);
     addToast('تم تجديد الاشتراك بنجاح! الرجاء تسجيل الدفعة.', 'success');
   };
 
-  const markCustomerAsPaid = (id: string) => {
+  const markCustomerAsPaid = async (id: string) => {
     const customer = customers.find(c => c.id === id);
     if (customer) {
-      updateCustomer({ ...customer, paymentStatus: 'paid' });
+      await updateCustomer({ ...customer, paymentStatus: 'paid' });
       addToast('تم تسجيل الدفعة بنجاح', 'success');
     }
   };
