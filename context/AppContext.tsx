@@ -1,5 +1,6 @@
-import React, { createContext, useContext, useState, useMemo } from 'react';
-import useLocalStorage from '../hooks/useLocalStorage';
+import React, { createContext, useContext, useState, useMemo, useEffect } from 'react';
+import { collection, onSnapshot, addDoc, updateDoc, deleteDoc, doc } from 'firebase/firestore';
+import { db } from '../utils/firebase';
 import { Customer, Expense, SubscriptionTier, AppData, Toast } from '../types';
 import { getSubscriptionStatus, getExpiryDate } from '../utils/dateUtils';
 
@@ -36,10 +37,26 @@ const initialTiers: SubscriptionTier[] = [
 ];
 
 export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const [customers, setCustomers] = useLocalStorage<Customer[]>('customers', []);
-  const [expenses, setExpenses] = useLocalStorage<Expense[]>('expenses', []);
-  const [tiers, setTiers] = useLocalStorage<SubscriptionTier[]>('tiers', initialTiers);
+  const [customers, setCustomers] = useState<Customer[]>([]);
+  const [expenses, setExpenses] = useState<Expense[]>([]);
+  const [tiers, setTiers] = useState<SubscriptionTier[]>(initialTiers);
   const [toasts, setToasts] = useState<Toast[]>([]);
+
+  useEffect(() => {
+    const unsubscribe = onSnapshot(collection(db, 'customers'), (snapshot) => {
+      const customersData = snapshot.docs.map(doc => ({ ...doc.data(), id: doc.id })) as Customer[];
+      setCustomers(customersData);
+    });
+    return unsubscribe;
+  }, []);
+
+  useEffect(() => {
+    const unsubscribe = onSnapshot(collection(db, 'expenses'), (snapshot) => {
+      const expensesData = snapshot.docs.map(doc => ({ ...doc.data(), id: doc.id })) as Expense[];
+      setExpenses(expensesData);
+    });
+    return unsubscribe;
+  }, []);
 
   const addToast = (message: string, type: Toast['type'] = 'info') => {
     const id = Date.now();
@@ -59,64 +76,65 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return tier ? tier.price : 0;
   };
 
-  const addCustomer = (customer: Omit<Customer, 'id'>) => {
-    const newCustomer: Customer = { ...customer, id: crypto.randomUUID() };
-    setCustomers([...customers, newCustomer]);
+  const addCustomer = async (customer: Omit<Customer, 'id'>) => {
+    await addDoc(collection(db, 'customers'), customer);
     addToast('تم إضافة مشترك بنجاح', 'success');
   };
 
-  const updateCustomer = (updatedCustomer: Customer) => {
-    setCustomers(customers.map(c => (c.id === updatedCustomer.id ? updatedCustomer : c)));
+  const updateCustomer = async (updatedCustomer: Customer) => {
+    const { id, ...customerData } = updatedCustomer;
+    await updateDoc(doc(db, 'customers', id), customerData);
     addToast('تم تحديث بيانات المشترك بنجاح', 'success');
   };
 
-  const deleteCustomer = (id: string) => {
-    setCustomers(customers.filter(c => c.id !== id));
+  const deleteCustomer = async (id: string) => {
+    await deleteDoc(doc(db, 'customers', id));
     addToast('تم حذف المشترك بنجاح', 'success');
   };
   
   const renewCustomer = (id: string) => {
-    setCustomers(prevCustomers => {
-        const customer = prevCustomers.find(c => c.id === id);
-        if (!customer) return prevCustomers;
-        
-        const expiryDate = getExpiryDate(customer.startDate, customer.duration);
-        const today = new Date();
-        
-        // If expired, renew from today. If not, extend from the expiry date.
-        const newStartDate = expiryDate < today ? today : expiryDate;
-        
-        const renewedCustomer: Customer = {
-            ...customer,
-            startDate: newStartDate.toISOString(),
-            // Re-fetch price in case tiers have changed
-            price: findTierPrice(customer.duration),
-            paymentStatus: 'unpaid'
-        };
-        
-        return prevCustomers.map(c => c.id === id ? renewedCustomer : c);
-    });
+    const customer = customers.find(c => c.id === id);
+    if (!customer) return;
+    
+    const expiryDate = getExpiryDate(customer.startDate, customer.duration);
+    const today = new Date();
+    
+    // If expired, renew from today. If not, extend from the expiry date.
+    const newStartDate = expiryDate < today ? today : expiryDate;
+    
+    const renewedCustomer: Customer = {
+        ...customer,
+        startDate: newStartDate.toISOString(),
+        // Re-fetch price in case tiers have changed
+        price: findTierPrice(customer.duration),
+        paymentStatus: 'unpaid'
+    };
+    
+    updateCustomer(renewedCustomer);
     addToast('تم تجديد الاشتراك بنجاح! الرجاء تسجيل الدفعة.', 'success');
   };
 
   const markCustomerAsPaid = (id: string) => {
-    setCustomers(prev => prev.map(c => c.id === id ? { ...c, paymentStatus: 'paid' } : c));
-    addToast('تم تسجيل الدفعة بنجاح', 'success');
+    const customer = customers.find(c => c.id === id);
+    if (customer) {
+      updateCustomer({ ...customer, paymentStatus: 'paid' });
+      addToast('تم تسجيل الدفعة بنجاح', 'success');
+    }
   };
 
-  const addExpense = (expense: Omit<Expense, 'id'>) => {
-    const newExpense: Expense = { ...expense, id: crypto.randomUUID() };
-    setExpenses([...expenses, newExpense]);
+  const addExpense = async (expense: Omit<Expense, 'id'>) => {
+    await addDoc(collection(db, 'expenses'), expense);
     addToast('تم إضافة المصروف بنجاح', 'success');
   };
 
-  const updateExpense = (updatedExpense: Expense) => {
-    setExpenses(expenses.map(e => (e.id === updatedExpense.id ? updatedExpense : e)));
+  const updateExpense = async (updatedExpense: Expense) => {
+    const { id, ...expenseData } = updatedExpense;
+    await updateDoc(doc(db, 'expenses', id), expenseData);
      addToast('تم تحديث المصروف بنجاح', 'success');
   };
 
-  const deleteExpense = (id: string) => {
-    setExpenses(expenses.filter(e => e.id !== id));
+  const deleteExpense = async (id: string) => {
+    await deleteDoc(doc(db, 'expenses', id));
     addToast('تم حذف المصروف بنجاح', 'success');
   };
 
@@ -128,8 +146,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const loadAppData = (data: AppData): boolean => {
     if (data && Array.isArray(data.customers) && Array.isArray(data.expenses) && Array.isArray(data.tiers)) {
-      setCustomers(data.customers);
-      setExpenses(data.expenses);
+      data.customers.forEach(customer => addCustomer(customer));
+      data.expenses.forEach(expense => addExpense(expense));
       setTiers(data.tiers);
       addToast('تم استعادة البيانات بنجاح!', 'success');
       return true;

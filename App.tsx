@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { AppProvider } from './context/AppContext';
 import Sidebar from './components/Sidebar';
 import DashboardPage from './pages/DashboardPage';
@@ -8,6 +8,7 @@ import ReportsPage from './pages/ReportsPage';
 import SettingsPage from './pages/SettingsPage';
 import { ToastContainer } from './components/Toast';
 import { MenuIcon } from './components/icons';
+import { requestPermission } from './utils/fcm';
 
 export type Page = 'dashboard' | 'customers' | 'expenses' | 'reports' | 'settings';
 
@@ -32,6 +33,10 @@ const Header: React.FC<{ onMenuClick: () => void, currentPage: Page }> = ({ onMe
 const App: React.FC = () => {
     const [currentPage, setCurrentPage] = useState<Page>('dashboard');
     const [isSidebarOpen, setIsSidebarOpen] = useState(false);
+
+    useEffect(() => {
+        requestPermission();
+    }, []);
 
     const renderPage = () => {
         switch (currentPage) {
