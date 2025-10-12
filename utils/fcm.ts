@@ -19,7 +19,7 @@ export const requestPermission = () => {
   Notification.requestPermission().then((permission) => {
     if (permission === 'granted') {
       console.log('Notification permission granted.');
-      return getToken(messaging, { vapidKey: 'YOUR_VAPID_KEY' });
+      return getToken(messaging, { vapidKey: 'BNZS6jJKFMUNV1URh2sUY12WucC2pcaexNIwf1TbLqkR_IN3R0kWeVVq9-_u1q9qiihc7cYIj6_0syM9sj7Wx-A' });
     }
   });
 };
