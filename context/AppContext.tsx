@@ -1,14 +1,12 @@
 import React, { createContext, useContext, useState, useMemo, useEffect } from 'react';
-import { collection, onSnapshot, addDoc, updateDoc, deleteDoc, doc } from 'firebase/firestore';
+import { collection, onSnapshot, addDoc, updateDoc, deleteDoc, doc, writeBatch, getDocs } from 'firebase/firestore';
 import { db } from '../utils/firebase';
 import { Customer, Expense, SubscriptionTier, AppData, Toast } from '../types';
 import { getSubscriptionStatus, getExpiryDate } from '../utils/dateUtils';
 
 interface AppContextType {
   customers: Customer[];
-  setCustomers: (customers: Customer[]) => void;
   expenses: Expense[];
-  setExpenses: (expenses: Expense[]) => void;
   tiers: SubscriptionTier[];
   setTiers: (tiers: SubscriptionTier[]) => void;
   addCustomer: (customer: Omit<Customer, 'id'>) => Promise<void>;
@@ -20,7 +18,7 @@ interface AppContextType {
   updateExpense: (expense: Expense) => Promise<void>;
   deleteExpense: (id: string) => Promise<void>;
   getAppData: () => AppData;
-  loadAppData: (data: AppData) => boolean;
+  loadAppData: (data: AppData) => Promise<boolean>;
   toasts: Toast[];
   addToast: (message: string, type?: Toast['type']) => void;
   removeToast: (id: number) => void;
@@ -43,19 +41,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [toasts, setToasts] = useState<Toast[]>([]);
 
   useEffect(() => {
-    const unsubscribe = onSnapshot(collection(db, 'customers'), (snapshot) => {
+    const unsubscribeCustomers = onSnapshot(collection(db, 'customers'), (snapshot) => {
       const customersData = snapshot.docs.map(doc => ({ ...doc.data(), id: doc.id })) as Customer[];
       setCustomers(customersData);
     });
-    return unsubscribe;
-  }, []);
-
-  useEffect(() => {
-    const unsubscribe = onSnapshot(collection(db, 'expenses'), (snapshot) => {
+    const unsubscribeExpenses = onSnapshot(collection(db, 'expenses'), (snapshot) => {
       const expensesData = snapshot.docs.map(doc => ({ ...doc.data(), id: doc.id })) as Expense[];
       setExpenses(expensesData);
     });
-    return unsubscribe;
+    return () => {
+      unsubscribeCustomers();
+      unsubscribeExpenses();
+    };
   }, []);
 
   const addToast = (message: string, type: Toast['type'] = 'info') => {
@@ -71,10 +68,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return customers.filter(c => getSubscriptionStatus(c) === 'expiringSoon').length;
   }, [customers]);
 
-  const findTierPrice = (duration: number) => {
-    const tier = tiers.find(t => t.duration === duration);
-    return tier ? tier.price : 0;
-  };
+  const findTierPrice = (duration: number) => tiers.find(t => t.duration === duration)?.price || 0;
 
   const addCustomer = async (customer: Omit<Customer, 'id'>) => {
     await addDoc(collection(db, 'customers'), customer);
@@ -91,23 +85,22 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     await deleteDoc(doc(db, 'customers', id));
     addToast('تم حذف المشترك بنجاح', 'success');
   };
-  
+
   const renewCustomer = async (id: string) => {
     const customer = customers.find(c => c.id === id);
     if (!customer) return;
-    
+
     const expiryDate = getExpiryDate(customer.startDate, customer.duration);
     const today = new Date();
-    
     const newStartDate = expiryDate < today ? today : expiryDate;
-    
+
     const renewedCustomer: Customer = {
-        ...customer,
-        startDate: newStartDate.toISOString(),
-        price: findTierPrice(customer.duration),
-        paymentStatus: 'unpaid'
+      ...customer,
+      startDate: newStartDate.toISOString(),
+      price: findTierPrice(customer.duration),
+      paymentStatus: 'unpaid',
     };
-    
+
     await updateCustomer(renewedCustomer);
     addToast('تم تجديد الاشتراك بنجاح! الرجاء تسجيل الدفعة.', 'success');
   };
@@ -128,7 +121,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const updateExpense = async (updatedExpense: Expense) => {
     const { id, ...expenseData } = updatedExpense;
     await updateDoc(doc(db, 'expenses', id), expenseData);
-     addToast('تم تحديث المصروف بنجاح', 'success');
+    addToast('تم تحديث المصروف بنجاح', 'success');
   };
 
   const deleteExpense = async (id: string) => {
@@ -136,34 +129,49 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     addToast('تم حذف المصروف بنجاح', 'success');
   };
 
-  const getAppData = (): AppData => ({
-    customers,
-    expenses,
-    tiers,
-  });
+  const getAppData = (): AppData => ({ customers, expenses, tiers });
 
-  const loadAppData = (data: AppData): boolean => {
-    if (data && Array.isArray(data.customers) && Array.isArray(data.expenses) && Array.isArray(data.tiers)) {
-      data.customers.forEach(customer => addCustomer(customer));
-      data.expenses.forEach(expense => addExpense(expense));
+  const loadAppData = async (data: AppData): Promise<boolean> => {
+    if (!data || !Array.isArray(data.customers) || !Array.isArray(data.expenses) || !Array.isArray(data.tiers)) {
+      addToast('فشل في استعادة البيانات. الملف غير صالح أو تالف.', 'error');
+      return false;
+    }
+
+    const batch = writeBatch(db);
+    try {
+      const [existingCustomers, existingExpenses] = await Promise.all([
+        getDocs(collection(db, 'customers')),
+        getDocs(collection(db, 'expenses')),
+      ]);
+
+      existingCustomers.forEach(doc => batch.delete(doc.ref));
+      existingExpenses.forEach(doc => batch.delete(doc.ref));
+
+      data.customers.forEach(customer => {
+        const { id, ...customerData } = customer as Customer;
+        batch.set(doc(collection(db, 'customers')), customerData);
+      });
+      data.expenses.forEach(expense => {
+        const { id, ...expenseData } = expense as Expense;
+        batch.set(doc(collection(db, 'expenses')), expenseData);
+      });
+
+      await batch.commit();
       setTiers(data.tiers);
       addToast('تم استعادة البيانات بنجاح!', 'success');
       return true;
+    } catch (error) {
+      console.error("Error restoring data with batch write:", error);
+      addToast('حدث خطأ أثناء استعادة البيانات.', 'error');
+      return false;
     }
-    addToast('فشل في استعادة البيانات. الملف غير صالح أو تالف.', 'error');
-    return false;
   };
 
   return (
     <AppContext.Provider value={{
-      customers, setCustomers,
-      expenses, setExpenses,
-      tiers, setTiers,
-      addCustomer, updateCustomer, deleteCustomer, renewCustomer, markCustomerAsPaid,
-      addExpense, updateExpense, deleteExpense,
-      getAppData, loadAppData,
-      toasts, addToast, removeToast,
-      expiringSoonCount
+      customers, expenses, tiers, setTiers, addCustomer, updateCustomer, deleteCustomer,
+      renewCustomer, markCustomerAsPaid, addExpense, updateExpense, deleteExpense,
+      getAppData, loadAppData, toasts, addToast, removeToast, expiringSoonCount,
     }}>
       {children}
     </AppContext.Provider>

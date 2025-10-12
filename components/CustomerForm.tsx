@@ -1,7 +1,6 @@
-
 import React, { useState, useEffect } from 'react';
 import { useAppContext } from '../context/AppContext';
-import { Customer, SubscriptionTier } from '../types';
+import { Customer } from '../types';
 
 interface CustomerFormProps {
   onClose: () => void;
@@ -26,16 +25,15 @@ const CustomerForm: React.FC<CustomerFormProps> = ({ onClose, customerToEdit }) 
       setDuration(customerToEdit.duration);
       setPrice(customerToEdit.price);
     } else {
-        // Reset for new customer
-        if (tiers.length > 0) {
-            setDuration(tiers[0].duration);
-            setPrice(tiers[0].price);
-        }
+      if (tiers.length > 0) {
+        setDuration(tiers[0].duration);
+        setPrice(tiers[0].price);
+      }
     }
   }, [customerToEdit, tiers]);
 
   useEffect(() => {
-    const selectedTier = tiers.find(t => t.duration === duration);
+    const selectedTier = tiers.find(t => t.duration === Number(duration));
     if (selectedTier) {
       setPrice(selectedTier.price);
     }
@@ -49,24 +47,23 @@ const CustomerForm: React.FC<CustomerFormProps> = ({ onClose, customerToEdit }) 
       name,
       phone,
       email,
-      startDate: new Date().toISOString(),
-      duration,
-      price,
-      paymentStatus: 'unpaid' as const
+      startDate: customerToEdit?.startDate || new Date().toISOString(),
+      duration: Number(duration),
+      price: Number(price),
+      paymentStatus: customerToEdit?.paymentStatus || 'unpaid' as const,
     };
 
     try {
-        if (customerToEdit) {
-            await updateCustomer({ ...customerToEdit, ...customerData });
-        } else {
-            await addCustomer(customerData);
-        }
-        onClose();
+      if (customerToEdit) {
+        await updateCustomer({ ...customerToEdit, ...customerData });
+      } else {
+        await addCustomer(customerData);
+      }
+      onClose();
     } catch (error) {
-        console.error("Error saving customer:", error);
-        // Optionally: add a toast notification for the error
+      console.error("Error saving customer:", error);
     } finally {
-        setLoading(false);
+      setLoading(false);
     }
   };
 
@@ -88,14 +85,14 @@ const CustomerForm: React.FC<CustomerFormProps> = ({ onClose, customerToEdit }) 
             <input type="email" id="email" value={email} onChange={e => setEmail(e.target.value)} className="mt-1 block w-full border border-gray-300 rounded-md shadow-sm py-2 px-3 focus:outline-none focus:ring-indigo-500 focus:border-indigo-500 sm:text-sm" />
           </div>
           <div>
-              <label htmlFor="duration" className="block text-sm font-medium text-gray-700">مدة الاشتراك</label>
-              <select id="duration" value={duration} onChange={e => setDuration(Number(e.target.value))} className="mt-1 block w-full border border-gray-300 rounded-md shadow-sm py-2 px-3 focus:outline-none focus:ring-indigo-500 focus:border-indigo-500 sm:text-sm">
-                  {tiers.map(tier => (
-                      <option key={tier.duration} value={tier.duration}>
-                          {tier.duration} شهر - {tier.price}€
-                      </option>
-                  ))}
-              </select>
+            <label htmlFor="duration" className="block text-sm font-medium text-gray-700">مدة الاشتراك</label>
+            <select id="duration" value={duration} onChange={e => setDuration(Number(e.target.value))} className="mt-1 block w-full border border-gray-300 rounded-md shadow-sm py-2 px-3 focus:outline-none focus:ring-indigo-500 focus:border-indigo-500 sm:text-sm">
+              {tiers.map(tier => (
+                <option key={tier.duration} value={tier.duration}>
+                  {tier.duration} شهر - {tier.price}€
+                </option>
+              ))}
+            </select>
           </div>
           <div className="flex justify-end space-x-2 space-x-reverse pt-4">
             <button type="button" onClick={onClose} disabled={loading} className="px-4 py-2 bg-gray-200 text-gray-800 rounded-md hover:bg-gray-300 disabled:opacity-50">إلغاء</button>

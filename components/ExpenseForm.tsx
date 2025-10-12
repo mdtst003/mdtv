@@ -1,4 +1,3 @@
-
 import React, { useState, useEffect } from 'react';
 import { Expense } from '../types';
 import { useAppContext } from '../context/AppContext';
@@ -14,24 +13,40 @@ const ExpenseForm: React.FC<ExpenseFormProps> = ({ onClose, expenseToEdit }) => 
   const [type, setType] = useState('شراء خدمة');
   const [amount, setAmount] = useState('');
   const [notes, setNotes] = useState('');
+  const [loading, setLoading] = useState(false);
 
   useEffect(() => {
     if (expenseToEdit) {
       setDate(new Date(expenseToEdit.date).toISOString().split('T')[0]);
       setType(expenseToEdit.type);
       setAmount(String(expenseToEdit.amount));
-      setNotes(expenseToEdit.notes);
+      setNotes(expenseToEdit.notes || '');
     }
   }, [expenseToEdit]);
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (expenseToEdit) {
-      updateExpense({ ...expenseToEdit, date, type, amount: parseFloat(amount), notes });
-    } else {
-      addExpense({ date, type, amount: parseFloat(amount), notes });
+    setLoading(true);
+
+    const expenseData = {
+      date,
+      type,
+      amount: parseFloat(amount),
+      notes,
+    };
+
+    try {
+      if (expenseToEdit) {
+        await updateExpense({ ...expenseToEdit, ...expenseData });
+      } else {
+        await addExpense(expenseData);
+      }
+      onClose();
+    } catch (error) {
+      console.error("Error saving expense:", error);
+    } finally {
+      setLoading(false);
     }
-    onClose();
   };
 
   return (
@@ -46,13 +61,13 @@ const ExpenseForm: React.FC<ExpenseFormProps> = ({ onClose, expenseToEdit }) => 
           <div>
             <label htmlFor="type" className="block text-sm font-medium text-gray-700">نوع المصروف</label>
             <select id="type" value={type} onChange={e => setType(e.target.value)} className="mt-1 block w-full border border-gray-300 rounded-md shadow-sm py-2 px-3 focus:outline-none focus:ring-indigo-500 focus:border-indigo-500 sm:text-sm">
-                <option>شراء خدمة</option>
-                <option>معدات</option>
-                <option>أجهزة</option>
-                <option>أخرى</option>
+              <option>شراء خدمة</option>
+              <option>معدات</option>
+              <option>أجهزة</option>
+              <option>أخرى</option>
             </select>
           </div>
-           <div>
+          <div>
             <label htmlFor="amount" className="block text-sm font-medium text-gray-700">المبلغ (€)</label>
             <input type="number" id="amount" value={amount} onChange={e => setAmount(e.target.value)} required min="0" step="0.01" className="mt-1 block w-full border border-gray-300 rounded-md shadow-sm py-2 px-3 focus:outline-none focus:ring-indigo-500 focus:border-indigo-500 sm:text-sm" />
           </div>
@@ -61,8 +76,10 @@ const ExpenseForm: React.FC<ExpenseFormProps> = ({ onClose, expenseToEdit }) => 
             <textarea id="notes" value={notes} onChange={e => setNotes(e.target.value)} rows={3} className="mt-1 block w-full border border-gray-300 rounded-md shadow-sm py-2 px-3 focus:outline-none focus:ring-indigo-500 focus:border-indigo-500 sm:text-sm" />
           </div>
           <div className="flex justify-end space-x-2 space-x-reverse pt-4">
-            <button type="button" onClick={onClose} className="px-4 py-2 bg-gray-200 text-gray-800 rounded-md hover:bg-gray-300">إلغاء</button>
-            <button type="submit" className="px-4 py-2 bg-indigo-600 text-white rounded-md hover:bg-indigo-700">{expenseToEdit ? 'حفظ التعديلات' : 'إضافة مصروف'}</button>
+            <button type="button" onClick={onClose} disabled={loading} className="px-4 py-2 bg-gray-200 text-gray-800 rounded-md hover:bg-gray-300 disabled:opacity-50">إلغاء</button>
+            <button type="submit" disabled={loading} className="px-4 py-2 bg-indigo-600 text-white rounded-md hover:bg-indigo-700 disabled:opacity-50">
+              {loading ? 'جاري الحفظ...' : (expenseToEdit ? 'حفظ التعديلات' : 'إضافة مصروف')}
+            </button>
           </div>
         </form>
       </div>
